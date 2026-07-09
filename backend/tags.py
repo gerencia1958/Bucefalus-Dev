@@ -85,3 +85,19 @@ class GestorEtiquetas:
             todas.update(etiquetas_elemento)
 
         return sorted(todas, key=str.lower)
+
+    def obtener_todos_los_elementos_etiquetados(self):
+        """Devuelve una lista de `(ruta, etiquetas)` para cada elemento
+        que tiene al menos una etiqueta asignada.
+
+        Es información de solo lectura ya persistida: no añade ninguna
+        lógica nueva de etiquetado. Sirve de base al Índice de
+        Conocimiento (ver `indice_conocimiento.py`) para su categoría
+        "Expedientes", ya que un elemento con etiquetas es, como mínimo,
+        algo sobre lo que KAFU ya ha acumulado conocimiento.
+        """
+        return [
+            (ruta, list(etiquetas))
+            for ruta, etiquetas in self._tags.items()
+            if etiquetas
+        ]

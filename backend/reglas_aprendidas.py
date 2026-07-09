@@ -110,3 +110,13 @@ class GestorReglasAprendidas:
             if regla["tipo_criterio"] == tipo_criterio
             and regla["valor_criterio"].lower() == valor_normalizado
         ]
+
+    def obtener_todas_las_reglas(self):
+        """Devuelve una copia de todas las reglas aprendidas hasta ahora.
+
+        Información de solo lectura ya persistida: no añade ninguna
+        lógica nueva de aprendizaje. Sirve de base al Índice de
+        Conocimiento (ver `indice_conocimiento.py`) para su categoría
+        "Reglas".
+        """
+        return [dict(regla) for regla in self._reglas]

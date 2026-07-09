@@ -414,4 +414,49 @@ Convertir el documento fundacional en una mezcla de principios, ocurrencias y fu
 \f4\b0  El documento 
 \f6\fs26 KF-000
 \f4\fs24  ser\'e1 estable y servir\'e1 de referencia para cualquier desarrollo futuro, mientras que el banco de ideas seguir\'e1 creciendo sin comprometer la claridad de la arquitectura.\
-}
+}Te lo dejo en formato de nota para la carpeta de ideas.
+
+IDEA — Evolución de la búsqueda de conocimiento
+
+La barra de búsqueda de KAFU debe evolucionar hasta aceptar cualquier pista razonable que el usuario recuerde sobre un elemento, sin obligarle a conocer cómo está almacenada la información.
+
+Tipos de búsqueda previstos
+
+* Código visible de una entidad (DOC-000123, EXP-000045, T015…).
+* Nombre o parte del nombre.
+* Etiquetas.
+* Ubicación o carpeta.
+* Tipo de archivo (PDF, Excel, Word, imagen, vídeo, audio…).
+* Palabras contenidas dentro del documento (búsqueda por contenido).
+* Personas, empresas, proyectos o conceptos (cuando existan como entidades).
+* Fechas o periodos.
+* Estado (Activo, Archivado, Perdido…).
+* Prioridad (P1, S1…).
+* Relaciones (“todo lo relacionado con…”).
+
+Principios
+
+* El usuario debe poder buscar utilizando la información que recuerda, no la forma en que KAFU almacena los datos.
+* Nunca debe ser necesario conocer UUID, hash, rutas completas ni información técnica.
+* La búsqueda debe ser única y transparente para todas las entidades del conocimiento.
+
+Evolución prevista
+
+A medida que KAFU incorpore nuevas entidades (Expedientes, Relaciones, Eventos, Personas, Empresas, Conceptos…), todas deberán integrarse en la misma búsqueda, sin crear buscadores independientes.
+
+Objetivo final
+
+KAFU no debe buscar únicamente archivos.
+
+Debe buscar conocimiento.
+
+Una misma búsqueda podrá devolver documentos, etiquetas, expedientes, relaciones, eventos o cualquier otra entidad relacionada con la información solicitada.
+
+Interfaz
+
+El texto de ayuda de la caja de búsqueda debería orientar al usuario sobre lo que puede buscar.
+
+Ejemplos:
+
+* “Buscar documento, etiqueta, código o palabra…”
+* “Buscar por nombre, etiqueta, código, contenido o relación…”

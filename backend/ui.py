@@ -6,8 +6,9 @@ from datetime import datetime
 from tkinter import filedialog, simpledialog, ttk
 
 from explorer import cargar_explorador
-from tags import GestorEtiquetas
+from identidad_etiquetas import FamiliaRequeridaError, GestorEtiquetasConIdentidad
 from reglas_aprendidas import GestorReglasAprendidas
+from indice_conocimiento import IndiceConocimiento
 from sugerencias import (
     AnalizadorDeContenido,
     FuenteEtiquetasExistentes,
@@ -25,6 +26,7 @@ class KafuApp:
         "Seleccione un archivo o carpeta para ver su información.\n\n"
         "O pulse «Abrir espacio de conocimiento…» para comenzar."
     )
+    PLACEHOLDER_BUSQUEDA = "Buscar conocimiento…"
 
     def __init__(self, master):
         self.master = master
@@ -37,7 +39,12 @@ class KafuApp:
         # Sugerencia original y las variables Tk de sus controles
         # (aceptar, valor editable y "recordar"). Ver `_actualizar_seccion_sugerencias`.
         self.filas_sugerencias = []
-        self.gestor_etiquetas = GestorEtiquetas()
+        # H-022 Fase 3: el gestor de etiquetas ya no lee ni escribe
+        # tags.json directamente. Por debajo usa Documento, Carpeta,
+        # Etiqueta (KF-002, KF-003) con identidad permanente, pero expone
+        # exactamente los mismos cuatro métodos que antes — ver
+        # identidad_etiquetas.py.
+        self.gestor_etiquetas = GestorEtiquetasConIdentidad()
         # Reglas que el propio usuario ha pedido recordar ("Recordar esta
         # decisión para documentos similares"). Sistema de persistencia
         # independiente del sistema de etiquetas y de cualquier motor de
@@ -65,6 +72,15 @@ class KafuApp:
             ]
         )
 
+        # Índice de Conocimiento (H-021): mantiene en memoria lo que KAFU
+        # ya conoce (elementos vistos, etiquetas, reglas aprendidas) para
+        # que la búsqueda nunca tenga que recorrer el disco. Se alimenta
+        # de los mismos gestores que ya usa el resto de la aplicación, sin
+        # duplicar su lógica de persistencia. Ver indice_conocimiento.py.
+        self.indice_conocimiento = IndiceConocimiento(
+            self.gestor_etiquetas, self.gestor_reglas_aprendidas
+        )
+
         self._configurar_ventana()
         self._crear_widgets()
 
@@ -73,7 +89,7 @@ class KafuApp:
     # ------------------------------------------------------------------
     def _configurar_ventana(self):
         self.master.title("KAFU")
-        self.master.geometry("980x560")
+        self.master.geometry("980x620")
 
     def _crear_widgets(self):
         self.titulo_label = tk.Label(
@@ -88,12 +104,30 @@ class KafuApp:
         )
         self.subtitulo_label.pack(pady=(0, 10))
 
+        # Buscador de conocimiento (H-021): consulta el índice, nunca el
+        # disco. Vive en la parte superior de la ventana, fuera de la
+        # zona del explorador y del panel de información.
+        self._crear_buscador(self.master)
+
         # Zona principal: explorador (izquierda) + panel de información (derecha)
         self.frame_principal = tk.Frame(self.master)
         self.frame_principal.pack(padx=15, pady=(0, 15), fill=tk.BOTH, expand=True)
 
         self._crear_panel_explorador(self.frame_principal)
         self._crear_panel_informacion(self.frame_principal)
+
+    def _crear_buscador(self, contenedor):
+        self.busqueda_entry = tk.Entry(contenedor, fg="gray")
+        self.busqueda_entry.insert(0, self.PLACEHOLDER_BUSQUEDA)
+        self.busqueda_entry.pack(padx=15, pady=(0, 5), fill=tk.X)
+        self.busqueda_entry.bind("<FocusIn>", self._on_foco_busqueda)
+        self.busqueda_entry.bind("<FocusOut>", self._on_desenfoque_busqueda)
+        self.busqueda_entry.bind("<KeyRelease>", self._on_busqueda_cambia)
+
+        # Contenedor donde se dibujan dinámicamente los resultados,
+        # agrupados por categoría. Vacío mientras no haya búsqueda activa.
+        self.frame_resultados_busqueda = tk.Frame(contenedor)
+        self.frame_resultados_busqueda.pack(padx=15, pady=(0, 10), fill=tk.X)
 
     def _crear_panel_explorador(self, contenedor):
         frame_explorador = tk.Frame(contenedor)
@@ -146,13 +180,51 @@ class KafuApp:
         self.frame_info.pack(side=tk.RIGHT, fill=tk.Y, padx=(15, 0))
         self.frame_info.pack_propagate(False)
 
+        # Incidencia funcional detectada validando H-022 en uso real (Fase
+        # 4): con varias etiquetas o sugerencias, el contenido de este
+        # panel podía crecer más que la ventana, dejando controles como
+        # "Aplicar sugerencias" fuera de la vista y sin ninguna forma de
+        # alcanzarlos (ni scroll ni redimensionado, ya que la ventana está
+        # limitada por el tamaño físico de la pantalla). No es una mejora
+        # estética: un control necesario debe ser siempre accesible. Se
+        # resuelve con un Canvas desplazable; todo lo que antes colgaba
+        # directamente de `frame_info` ahora cuelga de
+        # `self.frame_info_contenido`, dentro de ese Canvas.
+        canvas_info = tk.Canvas(self.frame_info, width=280, highlightthickness=0)
+        scrollbar_info = tk.Scrollbar(
+            self.frame_info, orient="vertical", command=canvas_info.yview
+        )
+        self.frame_info_contenido = tk.Frame(canvas_info)
+
+        self.frame_info_contenido.bind(
+            "<Configure>",
+            lambda event: canvas_info.configure(scrollregion=canvas_info.bbox("all")),
+        )
+        canvas_info.create_window((0, 0), window=self.frame_info_contenido, anchor="nw")
+        canvas_info.configure(yscrollcommand=scrollbar_info.set)
+
+        canvas_info.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar_info.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Segundo intento tras revalidar en el entorno real: ni el vínculo
+        # por <Enter>/<Leave> ni `bind_all` respondían salvo apuntando
+        # exactamente a la barra — la propagación del evento de rueda no
+        # es fiable entre sistemas. Se sustituye por el vínculo directo a
+        # cada widget del panel, sin depender de propagación alguna: se
+        # aplica al construir el panel (`_vincular_scroll_panel`) y de
+        # nuevo cada vez que se añade contenido dinámico (una fila de
+        # sugerencia nueva, ver `_crear_fila_sugerencia`).
+        self._canvas_info = canvas_info
+
+        contenedor_interno = self.frame_info_contenido
+
         self.info_titulo_label = tk.Label(
-            self.frame_info, text="Información destacada", font=("Helvetica", 12, "bold")
+            contenedor_interno, text="Información destacada", font=("Helvetica", 12, "bold")
         )
         self.info_titulo_label.pack(anchor="w", padx=10, pady=(10, 5))
 
         self.info_contenido_label = tk.Label(
-            self.frame_info,
+            contenedor_interno,
             text=self.MENSAJE_INFO_INICIAL,
             font=("Helvetica", 10),
             justify=tk.LEFT,
@@ -161,8 +233,28 @@ class KafuApp:
         )
         self.info_contenido_label.pack(anchor="nw", padx=10, pady=(0, 10), fill=tk.X)
 
-        self._crear_seccion_etiquetas(self.frame_info)
-        self._crear_seccion_sugerencias(self.frame_info)
+        self._crear_seccion_etiquetas(contenedor_interno)
+        self._crear_seccion_sugerencias(contenedor_interno)
+
+        self._vincular_scroll_panel(self.frame_info_contenido)
+
+    def _vincular_scroll_panel(self, widget):
+        """Vincula el scroll del panel de información directamente a
+        `widget` y a todos sus descendientes actuales — sin depender de
+        que el evento de rueda se propague solo, que resultó no ser
+        fiable. Se llama al construir el panel y de nuevo por cada
+        widget nuevo que se añada dinámicamente (una fila de sugerencia,
+        por ejemplo — ver `_crear_fila_sugerencia`).
+        """
+        widget.bind("<MouseWheel>", self._on_rueda_panel_info)
+        widget.bind("<Button-4>", lambda e: self._canvas_info.yview_scroll(-1, "units"))
+        widget.bind("<Button-5>", lambda e: self._canvas_info.yview_scroll(1, "units"))
+        for hijo in widget.winfo_children():
+            self._vincular_scroll_panel(hijo)
+
+    def _on_rueda_panel_info(self, event):
+        unidades = -1 if event.delta > 0 else 1
+        self._canvas_info.yview_scroll(unidades, "units")
 
     def _crear_seccion_etiquetas(self, contenedor):
         self.etiquetas_titulo_label = tk.Label(
@@ -328,6 +420,11 @@ class KafuApp:
         self.listbox.delete(0, tk.END)
         # El listado cambia: la información mostrada deja de ser válida.
         self._resetear_panel_informacion()
+
+        # El Índice de Conocimiento acumula lo que el explorador va
+        # mostrando (H-021): no cambia nada de lo que se ve aquí, solo
+        # permite que estos elementos aparezcan luego en el buscador.
+        self.indice_conocimiento.registrar_elementos(elementos)
 
         carpetas, archivos = self._separar_carpetas_y_archivos(elementos)
 
@@ -534,8 +631,31 @@ class KafuApp:
         if not nombre_etiqueta or not nombre_etiqueta.strip():
             return
 
-        self.gestor_etiquetas.anadir_etiqueta(ruta, nombre_etiqueta)
+        self._anadir_etiqueta_con_familia_si_hace_falta(ruta, nombre_etiqueta)
         self._actualizar_seccion_etiquetas(ruta)
+
+    def _anadir_etiqueta_con_familia_si_hace_falta(self, ruta, etiqueta):
+        """Añade una etiqueta, pidiendo su familia solo si es
+        completamente nueva en KAFU (KF-003 §3: la familia la elige el
+        usuario, nunca se infiere). Con una etiqueta ya existente no
+        aparece ningún diálogo adicional — cero cambio visible en el
+        caso más común. Si el usuario cancela el diálogo de familia, la
+        etiqueta no se añade y se devuelve `None`.
+        """
+        try:
+            return self.gestor_etiquetas.anadir_etiqueta(ruta, etiqueta)
+        except FamiliaRequeridaError:
+            familia = simpledialog.askstring(
+                "Nueva etiqueta",
+                f"«{etiqueta}» es una etiqueta nueva en KAFU. Indica una familia "
+                'corta para agruparla con otras relacionadas (ej. "T" de Texto):',
+                parent=self.master,
+            )
+            if not familia or not familia.strip():
+                return None
+            return self.gestor_etiquetas.anadir_etiqueta(
+                ruta, etiqueta, familia=familia.strip()
+            )
 
     # ------------------------------------------------------------------
     # Sugerencias de clasificación (H-020)
@@ -647,6 +767,10 @@ class KafuApp:
             }
         )
 
+        # La fila se crea después de construir el panel, así que necesita
+        # su propio vínculo de rueda (ver `_vincular_scroll_panel`).
+        self._vincular_scroll_panel(fila)
+
     def _limpiar_widgets_sugerencias(self):
         for widget in self.frame_sugerencias.winfo_children():
             widget.destroy()
@@ -681,7 +805,11 @@ class KafuApp:
             if not etiqueta_final:
                 continue
 
-            self.gestor_etiquetas.anadir_etiqueta(ruta, etiqueta_final)
+            resultado = self._anadir_etiqueta_con_familia_si_hace_falta(ruta, etiqueta_final)
+            if resultado is None:
+                # El usuario canceló el diálogo de familia (etiqueta nueva):
+                # esta sugerencia en concreto no se aplica ni se aprende.
+                continue
             se_aplico_alguna = True
 
             if fila["recordar"].get():
@@ -729,6 +857,85 @@ class KafuApp:
             return ("carpeta", carpeta_contenedora)
 
         return None
+
+    # ------------------------------------------------------------------
+    # Búsqueda de conocimiento (H-021)
+    # ------------------------------------------------------------------
+    def _on_foco_busqueda(self, event):
+        if self.busqueda_entry.get() == self.PLACEHOLDER_BUSQUEDA:
+            self.busqueda_entry.delete(0, tk.END)
+            self.busqueda_entry.config(fg="black")
+
+    def _on_desenfoque_busqueda(self, event):
+        if not self.busqueda_entry.get().strip():
+            self.busqueda_entry.delete(0, tk.END)
+            self.busqueda_entry.insert(0, self.PLACEHOLDER_BUSQUEDA)
+            self.busqueda_entry.config(fg="gray")
+
+    def _on_busqueda_cambia(self, event=None):
+        """Se dispara con cada pulsación: los resultados se actualizan
+        mientras el usuario escribe, consultando solo el índice en
+        memoria (nunca el disco)."""
+        texto = self.busqueda_entry.get()
+        if texto == self.PLACEHOLDER_BUSQUEDA:
+            texto = ""
+        self._actualizar_resultados_busqueda(texto)
+
+    def _actualizar_resultados_busqueda(self, consulta):
+        self._limpiar_resultados_busqueda()
+
+        consulta = (consulta or "").strip()
+        if not consulta:
+            return
+
+        resultados_por_categoria = self.indice_conocimiento.buscar(consulta)
+
+        if not resultados_por_categoria:
+            tk.Label(
+                self.frame_resultados_busqueda,
+                text=f"Sin resultados en el conocimiento indexado para «{consulta}».",
+                font=("Helvetica", 9),
+                fg="gray",
+                anchor="w",
+            ).pack(anchor="w")
+            return
+
+        for categoria, entradas in resultados_por_categoria.items():
+            self._crear_grupo_resultados_busqueda(categoria, entradas)
+
+    def _crear_grupo_resultados_busqueda(self, categoria, entradas):
+        tk.Label(
+            self.frame_resultados_busqueda,
+            text=categoria,
+            font=("Helvetica", 10, "bold"),
+        ).pack(anchor="w", pady=(6, 0))
+
+        for entrada in entradas:
+            texto = f"{entrada.titulo}  —  {entrada.subtitulo}"
+            etiqueta_resultado = tk.Label(
+                self.frame_resultados_busqueda,
+                text=texto,
+                font=("Helvetica", 9),
+                anchor="w",
+                justify=tk.LEFT,
+                cursor="hand2" if entrada.elemento is not None else "arrow",
+            )
+            etiqueta_resultado.pack(anchor="w", fill=tk.X)
+
+            if entrada.elemento is not None:
+                # Reutiliza el panel "Información destacada" ya existente
+                # (no se modifica su lógica, solo se invoca desde aquí)
+                # para mostrar el elemento elegido en un resultado.
+                etiqueta_resultado.bind(
+                    "<Button-1>",
+                    lambda event, elemento=entrada.elemento: self._mostrar_informacion_elemento(
+                        elemento
+                    ),
+                )
+
+    def _limpiar_resultados_busqueda(self):
+        for widget in self.frame_resultados_busqueda.winfo_children():
+            widget.destroy()
 
 
 def iniciar_interfaz():
