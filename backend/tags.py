@@ -1,27 +1,30 @@
 import json
 import os
 
+from user_data import ruta_datos_usuario
+
 
 class GestorEtiquetas:
     """Gestiona la persistencia de etiquetas asociadas a archivos y carpetas.
 
     Las etiquetas se guardan en un archivo JSON (por defecto `tags.json`,
-    en el mismo directorio que este módulo) con la forma:
+    dentro del directorio de datos del usuario, `user_data/`; ver
+    `user_data.py`) con la forma:
 
         {
             "/ruta/absoluta/al/elemento": ["etiqueta1", "etiqueta2"],
             ...
         }
 
-    Si el archivo no existe todavía, se crea automáticamente en cuanto se
+    `tags.json` es un dato del usuario, no código fuente de KAFU: vive
+    fuera del árbol de la aplicación y no se versiona con Git. Si el
+    archivo no existe todavía, se crea automáticamente en cuanto se
     guarda la primera etiqueta.
     """
 
     def __init__(self, ruta_archivo=None):
         if ruta_archivo is None:
-            ruta_archivo = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "tags.json"
-            )
+            ruta_archivo = ruta_datos_usuario("tags.json")
         self.ruta_archivo = ruta_archivo
         self._tags = self._cargar()
 

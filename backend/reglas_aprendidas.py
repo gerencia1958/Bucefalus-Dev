@@ -22,6 +22,8 @@ explícitamente.
 import json
 import os
 
+from user_data import ruta_datos_usuario
+
 
 class GestorReglasAprendidas:
     """Persiste y consulta reglas de clasificación aprendidas del usuario.
@@ -29,7 +31,8 @@ class GestorReglasAprendidas:
     Cada regla asocia un criterio objetivo y local (por ejemplo, una
     extensión o el nombre de una carpeta contenedora) con una etiqueta.
     Se guardan en un JSON propio (por defecto `reglas_aprendidas.json`,
-    junto a este módulo) con la forma:
+    dentro del directorio de datos del usuario, `user_data/`; ver
+    `user_data.py`) con la forma:
 
         [
             {"tipo_criterio": "extension", "valor_criterio": ".md", "etiqueta": "Documentación"},
@@ -37,15 +40,15 @@ class GestorReglasAprendidas:
             ...
         ]
 
+    `reglas_aprendidas.json` es un dato del usuario, no código fuente de
+    KAFU: vive fuera del árbol de la aplicación y no se versiona con Git.
     Si el archivo no existe todavía, se crea automáticamente en cuanto se
     aprende la primera regla.
     """
 
     def __init__(self, ruta_archivo=None):
         if ruta_archivo is None:
-            ruta_archivo = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "reglas_aprendidas.json"
-            )
+            ruta_archivo = ruta_datos_usuario("reglas_aprendidas.json")
         self.ruta_archivo = ruta_archivo
         self._reglas = self._cargar()
 

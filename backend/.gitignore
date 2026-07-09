@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# Datos persistentes del usuario (memoria/conocimiento, no código fuente):
+# etiquetas, reglas aprendidas y cualquier archivo equivalente futuro.
+# Ver backend/user_data.py.
+user_data/
