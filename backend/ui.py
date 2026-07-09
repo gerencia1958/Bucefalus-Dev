@@ -1,4 +1,6 @@
 import os
+import platform
+import subprocess
 import tkinter as tk
 from tkinter import filedialog
 
@@ -223,10 +225,30 @@ class KafuApp:
 
         elemento = self.elementos_actuales[indice]
         if not elemento.get("es_carpeta"):
-            # Por ahora, los archivos no realizan ninguna acción.
+            self._abrir_documento(elemento.get("ruta"))
             return
 
         self._navegar_a_carpeta(elemento.get("ruta"))
+
+    def _abrir_documento(self, ruta):
+        """Abre `ruta` con la aplicación predeterminada del sistema.
+
+        No abre el archivo dentro de KAFU: delega en el sistema operativo.
+        Cualquier error se registra por consola, sin ventanas emergentes.
+        """
+        sistema = platform.system()
+
+        try:
+            if sistema == "Darwin":
+                subprocess.run(["open", ruta], check=True)
+            elif sistema == "Windows":
+                os.startfile(ruta)
+            elif sistema == "Linux":
+                subprocess.run(["xdg-open", ruta], check=True)
+            else:
+                print(f"No se sabe cómo abrir documentos en el sistema: {sistema}")
+        except Exception as error:
+            print(f"Error al abrir el documento '{ruta}': {error}")
 
     def _on_atras(self):
         if not self.historial:
