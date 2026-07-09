@@ -2,6 +2,7 @@ import os
 import platform
 import subprocess
 import tkinter as tk
+from datetime import datetime
 from tkinter import filedialog
 
 from explorer import cargar_explorador
@@ -9,6 +10,11 @@ from explorer import cargar_explorador
 
 class KafuApp:
     """Aplicación principal de KAFU (ventana y lógica de la interfaz)."""
+
+    MENSAJE_INFO_INICIAL = (
+        "Seleccione un archivo o carpeta para ver su información.\n\n"
+        "O pulse «Abrir espacio de conocimiento…» para comenzar."
+    )
 
     def __init__(self, master):
         self.master = master
@@ -25,7 +31,7 @@ class KafuApp:
     # ------------------------------------------------------------------
     def _configurar_ventana(self):
         self.master.title("KAFU")
-        self.master.geometry("650x480")
+        self.master.geometry("900x500")
 
     def _crear_widgets(self):
         self.titulo_label = tk.Label(
@@ -40,8 +46,19 @@ class KafuApp:
         )
         self.subtitulo_label.pack(pady=(0, 10))
 
-        frame_navegacion = tk.Frame(self.master)
-        frame_navegacion.pack(pady=(0, 10))
+        # Zona principal: explorador (izquierda) + panel de información (derecha)
+        self.frame_principal = tk.Frame(self.master)
+        self.frame_principal.pack(padx=15, pady=(0, 15), fill=tk.BOTH, expand=True)
+
+        self._crear_panel_explorador(self.frame_principal)
+        self._crear_panel_informacion(self.frame_principal)
+
+    def _crear_panel_explorador(self, contenedor):
+        frame_explorador = tk.Frame(contenedor)
+        frame_explorador.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        frame_navegacion = tk.Frame(frame_explorador)
+        frame_navegacion.pack(pady=(0, 10), anchor="w")
 
         # Navegación por el historial de carpetas visitadas
         self.boton_atras = tk.Button(
@@ -60,12 +77,13 @@ class KafuApp:
         )
         self.boton_inicio.pack(side=tk.LEFT, padx=5)
 
-        self.listbox = tk.Listbox(self.master, width=80, height=18)
-        self.listbox.pack(padx=15, pady=10, fill=tk.BOTH, expand=True)
+        self.listbox = tk.Listbox(frame_explorador, width=55, height=18)
+        self.listbox.pack(fill=tk.BOTH, expand=True)
         self.listbox.bind("<Double-Button-1>", self._on_doble_clic)
+        self.listbox.bind("<<ListboxSelect>>", self._on_seleccion)
 
-        frame_botones = tk.Frame(self.master)
-        frame_botones.pack(pady=(0, 15))
+        frame_botones = tk.Frame(frame_explorador)
+        frame_botones.pack(pady=(10, 0), anchor="w")
 
         self.boton_abrir = tk.Button(
             frame_botones,
@@ -78,6 +96,30 @@ class KafuApp:
             frame_botones, text="Salir", command=self.master.quit
         )
         self.boton_salir.pack(side=tk.LEFT, padx=5)
+
+    def _crear_panel_informacion(self, contenedor):
+        self.frame_info = tk.Frame(
+            contenedor, width=260, relief=tk.GROOVE, borderwidth=1
+        )
+        self.frame_info.pack(side=tk.RIGHT, fill=tk.Y, padx=(15, 0))
+        self.frame_info.pack_propagate(False)
+
+        self.info_titulo_label = tk.Label(
+            self.frame_info, text="Información", font=("Helvetica", 12, "bold")
+        )
+        self.info_titulo_label.pack(anchor="w", padx=10, pady=(10, 5))
+
+        self.info_contenido_label = tk.Label(
+            self.frame_info,
+            text=self.MENSAJE_INFO_INICIAL,
+            font=("Helvetica", 10),
+            justify=tk.LEFT,
+            anchor="nw",
+            wraplength=230,
+        )
+        self.info_contenido_label.pack(
+            anchor="nw", padx=10, pady=(0, 10), fill=tk.BOTH, expand=True
+        )
 
     # ------------------------------------------------------------------
     # Acciones del usuario
@@ -184,6 +226,8 @@ class KafuApp:
 
     def _mostrar_elementos(self, elementos):
         self.listbox.delete(0, tk.END)
+        # El listado cambia: la información mostrada deja de ser válida.
+        self._resetear_panel_informacion()
 
         carpetas, archivos = self._separar_carpetas_y_archivos(elementos)
 
@@ -271,6 +315,78 @@ class KafuApp:
         self.boton_inicio.config(
             state=tk.NORMAL if self.ruta_inicial is not None else tk.DISABLED
         )
+
+    # ------------------------------------------------------------------
+    # Panel de información (clic simple)
+    # ------------------------------------------------------------------
+    def _on_seleccion(self, event):
+        seleccion = self.listbox.curselection()
+        if not seleccion:
+            return
+
+        indice = seleccion[0]
+        if indice >= len(self.elementos_actuales):
+            return
+
+        elemento = self.elementos_actuales[indice]
+        self._mostrar_informacion_elemento(elemento)
+
+    def _resetear_panel_informacion(self):
+        self.info_contenido_label.config(text=self.MENSAJE_INFO_INICIAL)
+
+    def _mostrar_informacion_elemento(self, elemento):
+        nombre = elemento.get("nombre", "")
+        ruta = elemento.get("ruta", "")
+        es_carpeta = elemento.get("es_carpeta")
+
+        lineas = [
+            f"Nombre: {nombre}",
+            f"Ruta: {ruta}",
+            f"Tipo: {'Carpeta' if es_carpeta else 'Archivo'}",
+        ]
+
+        try:
+            estadisticas = os.stat(ruta)
+        except Exception as error:
+            lineas.append(f"No se pudo leer la información: {error}")
+            self.info_contenido_label.config(text="\n".join(lineas))
+            return
+
+        if not es_carpeta:
+            lineas.append(f"Tamaño: {self._formatear_tamanio(estadisticas.st_size)}")
+
+        fecha_modificacion = datetime.fromtimestamp(
+            estadisticas.st_mtime
+        ).strftime("%d/%m/%Y %H:%M")
+        lineas.append(f"Modificado: {fecha_modificacion}")
+
+        lineas.append(f"Lectura: {'Sí' if os.access(ruta, os.R_OK) else 'No'}")
+        lineas.append(f"Escritura: {'Sí' if os.access(ruta, os.W_OK) else 'No'}")
+
+        if es_carpeta:
+            # Se reutiliza cargar_explorador para no duplicar la lógica de
+            # listado de contenido de una carpeta.
+            try:
+                contenido = cargar_explorador(ruta)
+                lineas.append(f"Elementos contenidos: {len(contenido)}")
+            except Exception:
+                lineas.append("Elementos contenidos: no disponible")
+
+        self.info_contenido_label.config(text="\n".join(lineas))
+
+    def _formatear_tamanio(self, tamanio_bytes):
+        unidades = ["B", "KB", "MB", "GB", "TB"]
+        tamanio = float(tamanio_bytes)
+
+        for unidad in unidades:
+            if unidad == "B":
+                if tamanio < 1024:
+                    return f"{int(tamanio)} {unidad}"
+            elif tamanio < 1024 or unidad == unidades[-1]:
+                return f"{tamanio:.1f} {unidad}"
+            tamanio /= 1024
+
+        return f"{tamanio_bytes} B"
 
 
 def iniciar_interfaz():
